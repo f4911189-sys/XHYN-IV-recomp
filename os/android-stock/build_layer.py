@@ -1,3 +1,9 @@
+def _next_dex_name(apk_path):
+    import zipfile
+    with zipfile.ZipFile(apk_path) as zf:
+        nums = [1] + [int(n[7:-4]) for n in zf.namelist() if n.startswith("classes") and n.endswith(".dex") and n[7:-4].isdigit()]
+    return f"classes{max(nums) + 1}.dex"
+
 #!/usr/bin/env python3
 """Build the Android layer against a pinned stock APK; no native compilation."""
 from __future__ import annotations
@@ -91,7 +97,7 @@ def build(base: Path, apktool: Path, sdk: Path, out: Path):
                 continue
             content = compiled.read("AndroidManifest.xml") if entry.filename == "AndroidManifest.xml" else original.read(entry)
             packaged.writestr(entry, content, compresslevel=9 if entry.compress_type == zipfile.ZIP_DEFLATED else None)
-        packaged.writestr("classes2.dex", (dex / "classes.dex").read_bytes(), compress_type=zipfile.ZIP_STORED)
+        packaged.writestr(_next_dex_name(base), (dex / "classes.dex").read_bytes(), compress_type=zipfile.ZIP_STORED)
         packaged.writestr("assets/xhyn-layer/build.json", json.dumps(provenance, indent=2) + "\n", compress_type=zipfile.ZIP_DEFLATED)
     result = out / f"XHYN-IV-{VERSION_NAME}-unsigned.apk"
     run([buildtools / "zipalign", "-P", "16", "-f", "4", unsigned, result], log)

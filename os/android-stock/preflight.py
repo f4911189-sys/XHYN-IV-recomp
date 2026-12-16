@@ -128,8 +128,13 @@ def validate_base(path: Path) -> dict:
             if len(native) != 12:
                 raise ValueError("Expected 12 stock native libraries")
         else:
+            all_methods = dict(methods)
+            for dex_name in names:
+                if dex_name.startswith("classes") and dex_name.endswith(".dex") and dex_name != "classes.dex":
+                    m_extra, _ = dex_contract(archive.read(dex_name))
+                    all_methods.update(m_extra)
             for owner in ("Lcom/libertyrecomp/LauncherActivity;", "Lcom/libertyrecomp/LibertyActivity;"):
-                if owner not in methods:
+                if owner not in all_methods:
                     raise ValueError(f"Base APK DEX missing required class: {owner}")
             if "lib/arm64-v8a/libmain.so" not in native:
                 raise ValueError("Base APK missing lib/arm64-v8a/libmain.so")
