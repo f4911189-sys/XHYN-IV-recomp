@@ -22,20 +22,29 @@ ET.register_namespace("android", ANDROID[1:-1])
 
 def run(args: list[str | Path], log: Path):
     with log.open("ab") as output:
-        subprocess.run([str(value) for value in args], stdout=output, stderr=subprocess.STDOUT, check=True)
+        try:
+            subprocess.run([str(value) for value in args], stdout=output, stderr=subprocess.STDOUT, check=True)
+        except subprocess.CalledProcessError:
+            import sys
+            sys.stderr.write(log.read_text("utf-8", errors="replace")[-4000:] + "\n")
+            raise
 
 
 def manifest(path: Path):
+    raw_xml = path.read_text("utf-8")
     tree = ET.parse(path)
     root = tree.getroot()
     root.set("package", APP_ID)
     app = root.find("application")
     assert app is not None and not app.get(ANDROID + "name"), "Unexpected stock Application"
+    panel_theme = "@style/LauncherTheme" if "@style/LauncherTheme" in raw_xml else (app.get(ANDROID + "theme") or "")
+    if not panel_theme or "Translucent" in panel_theme:
+        panel_theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
     app.set(ANDROID + "name", APPLICATION)
     app.set(ANDROID + "label", "XHYN IV")
     app.set(ANDROID + "debuggable", "false")
     for name, process in (("com.xhyn.stock.PanelActivity", None), ("com.xhyn.stock.SessionActivity", ":game")):
-        attrs = {ANDROID + "name": name, ANDROID + "exported": "false", ANDROID + "screenOrientation": "sensorLandscape", ANDROID + "theme": "@style/LauncherTheme", ANDROID + "configChanges": "keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"}
+        attrs = {ANDROID + "name": name, ANDROID + "exported": "false", ANDROID + "screenOrientation": "sensorLandscape", ANDROID + "theme": panel_theme, ANDROID + "configChanges": "keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"}
         if process:
             attrs[ANDROID + "process"] = process
             attrs[ANDROID + "launchMode"] = "singleTop"
@@ -84,7 +93,8 @@ def build(base: Path, apktool: Path, sdk: Path, out: Path):
     for name in ("lib", "assets", "original", "unknown"):
         if (decoded / name).is_dir():
             shutil.rmtree(decoded / name)
-    (decoded / "classes.dex").unlink(missing_ok=True)
+    for dex_file in decoded.glob("classes*.dex"):
+        dex_file.unlink(missing_ok=True)
     container = work / "manifest.apk"
     run([java / "java", "-jar", apktool, "b", "-f", "-o", container, decoded], log)
     source_hash = hashlib.sha256()
