@@ -160,13 +160,15 @@ def verify_candidate(base: Path, candidate: Path) -> dict:
             if entry.filename not in built.namelist() or digest(original.read(entry)) != digest(built.read(entry.filename)):
                 raise ValueError(f"Stock payload changed: {entry.filename}")
             preserved += 1
+        orig_nums = [1] + [int(n[7:-4]) for n in original.namelist() if n.startswith("classes") and n.endswith(".dex") and n[7:-4].isdigit()]
+        layer_dex = f"classes{max(orig_nums) + 1}.dex"
         extra = set(built.namelist()) - set(original.namelist())
-        allowed = {"classes2.dex", "assets/xhyn-layer/build.json"}
+        allowed = {layer_dex, "assets/xhyn-layer/build.json"}
         if any(name not in allowed and not signature_entry(name) for name in extra):
             raise ValueError(f"Unexpected package entries: {sorted(extra - allowed)}")
-        if "classes2.dex" not in built.namelist():
+        if layer_dex not in built.namelist():
             raise ValueError("Android layer DEX is missing")
-        layer, _ = dex_contract(built.read("classes2.dex"))
+        layer, _ = dex_contract(built.read(layer_dex))
         if "Lcom/xhyn/stock/LayerApplication;" not in layer:
             raise ValueError("Layer application is missing")
         if any(name in layer for name in ("Lcom/libertyrecomp/LibertyActivity;", "Lcom/libertyrecomp/LauncherActivity;")):

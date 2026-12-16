@@ -1,9 +1,3 @@
-def _next_dex_name(apk_path):
-    import zipfile
-    with zipfile.ZipFile(apk_path) as zf:
-        nums = [1] + [int(n[7:-4]) for n in zf.namelist() if n.startswith("classes") and n.endswith(".dex") and n[7:-4].isdigit()]
-    return f"classes{max(nums) + 1}.dex"
-
 #!/usr/bin/env python3
 """Build the Android layer against a pinned stock APK; no native compilation."""
 from __future__ import annotations
@@ -49,6 +43,12 @@ def manifest(path: Path):
     # Opaque panel Activities retain stock SDL's pause/resume lifecycle.
     tree.write(path, encoding="utf-8", xml_declaration=True)
 
+
+
+def _next_dex_name(apk_path: Path) -> str:
+    with zipfile.ZipFile(apk_path) as zf:
+        nums = [1] + [int(n[7:-4]) for n in zf.namelist() if n.startswith("classes") and n.endswith(".dex") and n[7:-4].isdigit()]
+    return f"classes{max(nums) + 1}.dex"
 
 def build(base: Path, apktool: Path, sdk: Path, out: Path):
     base_report = validate_base(base)
