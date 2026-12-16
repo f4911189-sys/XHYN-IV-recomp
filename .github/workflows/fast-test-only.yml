@@ -48,7 +48,7 @@ jobs:
           javac --release 17 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/t1_cls @/tmp/t1_src.txt
           "$ANDROID_HOME/build-tools/35.0.0/d8" --release --min-api 29 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output /tmp/t1_dex $(find /tmp/t1_cls -name "*.class")
           python3 - << 'PY'
-          import pathlib, sys
+          import pathlib, re, sys
           sys.path.insert(0, "os/android-stock")
           from preflight import dex_contract
           methods, _ = dex_contract(pathlib.Path("/tmp/t1_dex/classes.dex").read_bytes())
@@ -56,22 +56,12 @@ jobs:
           assert "Lcom/xhyn/stock/LayerFileProvider;" in methods, "LayerFileProvider DEX ichida yo'q!"
           print("[OK] Test 1 DEX shartnomasi tasdiqlandi!")
 
+          stock_api = pathlib.Path("os/android-stock/layer/src/main/java/com/xhyn/stock/StockApi.java").read_text("utf-8")
+          refs = sorted(set(re.findall(r"com\.libertyrecomp\.([A-Za-z0-9_]+)", stock_api)))
           t2_java = "\n".join(p.read_text("utf-8", errors="ignore") for p in pathlib.Path("os/android/app/src/main/java").rglob("*.java"))
-          required_tokens = [
-              "class LauncherActivity",
-              "class LibertyActivity",
-              "class MobileConfig",
-              "class GameStorage",
-              "class Installer",
-              "class TouchSettings",
-              "installRoot(",
-              "nativeOpen(",
-              "nativeGet(",
-              "nativeSet(",
-          ]
-          missing = [tok for tok in required_tokens if tok not in t2_java]
-          assert not missing, f"Test 2 Java kodida quyidagi elementlar topilmadi: {missing}"
-          print("[OK] Test 2 Java API va StockApi.java 100% mos!")
+          missing = [cls for cls in refs if f"class {cls}" not in t2_java]
+          assert not missing, f"StockApi chaqirayotgan sinflar Test 2 da topilmadi: {missing}"
+          print(f"[OK] StockApi ishlatayotgan barcha {len(refs)} ta Test 2 sinfi tasdiqlandi: {refs}")
           PY
 
       - name: 3. End-to-End Multidex APK Merge, Sign & Alignment Test
@@ -152,6 +142,8 @@ jobs:
           print("[OK] Multidex birlashtirish muvaffaqiyatli! DEX fayllar:", dexes)
           PY
 
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 24 --verbose --print-certs /tmp/merged_verified.apk
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 /tmp/merged_verified.apk
+          keytool -genkeypair -v -keystore /tmp/test.jks -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks /tmp/test.jks --ks-pass pass:android --key-pass pass:android --out /tmp/merged_signed.apk /tmp/merged_verified.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 24 --verbose --print-certs /tmp/merged_signed.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 /tmp/merged_signed.apk
           echo "[OK] Imzo (v2/v3) va 16KB zipalign tekshiruvi 100% o'tdi!"

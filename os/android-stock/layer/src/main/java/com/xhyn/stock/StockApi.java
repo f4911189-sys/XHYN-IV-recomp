@@ -213,7 +213,7 @@ final class StockApi {
     }
 
     static Object touch(String name, Class<?>[] types, Object... args) throws IOException {
-        return call("com.libertyrecomp.TouchSettings", name, types, args);
+        return call("com.libertyrecomp.TouchLayoutSettings", name, types, args);
     }
 
     static String touchGet(String key) throws IOException {
