@@ -129,6 +129,7 @@ jobs:
 
       - name: Package Base Test 2 APK
         run: |
+          mkdir -p ~/.gradle/init.d && printf '%s\n' 'def m = { r -> r.all { if (it instanceof MavenArtifactRepository && it.url.toString().contains("maven.apache.org/maven2")) it.setUrl("https://maven-central.storage-download.googleapis.com/maven2/") } }; beforeSettings { m(it.pluginManagement.repositories); m(it.dependencyResolutionManagement.repositories) }; allprojects { m(buildscript.repositories); try { m(repositories) } catch (e) {} }' > ~/.gradle/init.d/mirror.gradle
           chmod +x os/android/gradlew
           bash os/android/scripts/build_apk.sh debug
 
