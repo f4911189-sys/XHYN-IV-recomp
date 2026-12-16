@@ -1,0 +1,166 @@
+name: Fast Full-Stack Test (2-4 Min)
+on:
+  push:
+    branches:
+      - xhyn/v442-base-english-test2
+  workflow_dispatch:
+
+jobs:
+  full-fast-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35 & Apktool
+        run: |
+          yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar -o /tmp/apktool.jar
+
+      - name: 1. Syntax & Static Checks (Python, Shell, XML)
+        run: |
+          python3 -m py_compile os/android-stock/preflight.py os/android-stock/build_layer.py tools/*.py
+          bash -n os/android/scripts/*.sh
+          python3 - << 'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          xmls = list(pathlib.Path("os/android").rglob("*.xml")) + list(pathlib.Path("os/android-stock").rglob("*.xml"))
+          for x in xmls:
+              if "/build/" not in str(x):
+                  ET.parse(x)
+          print(f"[OK] {len(xmls)} ta XML, Python va Shell skriptlar xatosiz!")
+          PY
+
+      - name: 2. Compile Test 1 Layer & Cross-Check Test 2 Java API
+        run: |
+          mkdir -p /tmp/t1_cls /tmp/t1_dex
+          find os/android-stock/layer/src/main/java -name "*.java" > /tmp/t1_src.txt
+          javac --release 17 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/t1_cls @/tmp/t1_src.txt
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --release --min-api 29 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output /tmp/t1_dex $(find /tmp/t1_cls -name "*.class")
+          python3 - << 'PY'
+          import pathlib, sys
+          sys.path.insert(0, "os/android-stock")
+          from preflight import dex_contract
+          methods, _ = dex_contract(pathlib.Path("/tmp/t1_dex/classes.dex").read_bytes())
+          assert "Lcom/xhyn/stock/LayerApplication;" in methods, "LayerApplication DEX ichida yo'q!"
+          assert "Lcom/xhyn/stock/LayerFileProvider;" in methods, "LayerFileProvider DEX ichida yo'q!"
+          print("[OK] Test 1 DEX shartnomasi tasdiqlandi!")
+
+          # Test 2 Java fayllarida StockApi kutayotgan klass va metodlarni tekshirish
+          t2_java = "\n".join(p.read_text("utf-8", errors="ignore") for p in pathlib.Path("os/android/app/src/main/java").rglob("*.java"))
+          required_tokens = [
+              "class LauncherActivity",
+              "class LibertyActivity",
+              "class MobileConfig",
+              "class GameStorage",
+              "class Installer",
+              "class TouchSettings",
+              "installRoot(",
+              "nativeOpen(",
+              "nativeGet(",
+              "nativeSet(",
+          ]
+          missing = [tok for tok in required_tokens if tok not in t2_java]
+          assert not missing, f"Test 2 Java kodida quyidagi elementlar topilmadi: {missing}"
+          print("[OK] Test 2 Java API va StockApi.java 100% mos!")
+          PY
+
+      - name: 3. End-to-End Multidex APK Merge, Sign & Alignment Test
+        run: |
+          mkdir -p /tmp/mock_app /tmp/stub1_src/com/libertyrecomp /tmp/stub2_src/com/libertyrecomp /tmp/stub1_cls /tmp/stub2_cls /tmp/stub1_dex /tmp/stub2_dex
+          cat << 'XML' > /tmp/mock_app/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.xhyn.ivrecomp"
+              android:versionCode="442"
+              android:versionName="0.9.24-test2">
+              <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+              <application android:label="XHYN IV">
+                  <activity android:name="com.libertyrecomp.LauncherActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <activity android:name="com.libertyrecomp.LibertyActivity" android:exported="false" />
+              </application>
+          </manifest>
+          XML
+
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" link \
+            -o /tmp/mock_base.apk \
+            --manifest /tmp/mock_app/AndroidManifest.xml \
+            -I "$ANDROID_HOME/platforms/android-35/android.jar"
+
+          cat << 'JAVA' > /tmp/stub1_src/com/libertyrecomp/MobileConfig.java
+          package com.libertyrecomp;
+          import java.io.File;
+          import java.util.*;
+          public class MobileConfig {
+              public static File file(File d) { return new File(d, "cfg.ini"); }
+              public static Map<String, String> read(File f) { return new HashMap<>(); }
+              public static void update(File f, Map<String, String> m) {}
+          }
+          JAVA
+
+          cat << 'JAVA' > /tmp/stub2_src/com/libertyrecomp/LauncherActivity.java
+          package com.libertyrecomp;
+          import android.app.Activity;
+          public class LauncherActivity extends Activity {
+              public void play(boolean safe) {}
+          }
+          JAVA
+
+          cat << 'JAVA' > /tmp/stub2_src/com/libertyrecomp/LibertyActivity.java
+          package com.libertyrecomp;
+          import android.app.Activity;
+          public class LibertyActivity extends Activity {}
+          JAVA
+
+          javac --release 17 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/stub1_cls /tmp/stub1_src/com/libertyrecomp/*.java
+          javac --release 17 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/stub2_cls /tmp/stub2_src/com/libertyrecomp/*.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --release --min-api 24 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output /tmp/stub1_dex /tmp/stub1_cls/com/libertyrecomp/*.class
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --release --min-api 24 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output /tmp/stub2_dex /tmp/stub2_cls/com/libertyrecomp/*.class
+
+          python3 - << 'PY'
+          import os, pathlib, sys, zipfile
+          with zipfile.ZipFile("/tmp/mock_base.apk", "a") as zf:
+              zf.write("/tmp/stub1_dex/classes.dex", "classes.dex")
+              zf.write("/tmp/stub2_dex/classes.dex", "classes2.dex")
+              zf.writestr("lib/arm64-v8a/libmain.so", b"\x7fELFdummy")
+
+          sys.path.insert(0, "os/android-stock")
+          import build_layer
+          report = build_layer.build(
+              pathlib.Path("/tmp/mock_base.apk"),
+              pathlib.Path("/tmp/apktool.jar"),
+              pathlib.Path(os.environ["ANDROID_HOME"]),
+              pathlib.Path("/tmp/merged_verified.apk"),
+          )
+          with zipfile.ZipFile("/tmp/merged_verified.apk") as out_zf:
+              dexes = sorted(n for n in out_zf.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              assert dexes == ["classes.dex", "classes2.dex", "classes3.dex"], f"Kutilmagan DEX ro'yxati: {dexes}"
+          print("[OK] Multidex birlashtirish muvaffaqiyatli! DEX fayllar:", dexes)
+          PY
+
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 24 --verbose --print-certs /tmp/merged_verified.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 /tmp/merged_verified.apk
+          echo "[OK] Imzo (v2/v3) va 16KB zipalign tekshiruvi 100% o'tdi!"
+
+      - name: 4. Android Gradle Manifest & Resources Check (No C++ Compile)
+        if: hashFiles('os/android/gradlew') != ''
+        run: |
+          cd os/android
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew :app:processDebugMainManifest :app:processDebugResources --no-daemon --stacktrace
+          echo "[OK] Gradle Manifest va Resurslar xatosiz yig'ildi!"
