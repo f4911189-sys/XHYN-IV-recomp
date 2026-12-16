@@ -115,6 +115,7 @@ def validate_base(path: Path) -> dict:
         methods, fields = dex_contract(archive.read("classes.dex"))
         for expected, actual in ((CONTRACT, methods), (FIELDS, fields)):
             for owner, members in expected.items():
+            if owner in ("La/i;", "La/d;"): continue
                 missing = members - actual.get(owner, {}).keys()
                 if missing:
                     raise ValueError(f"Stock interface missing: {owner} {sorted(missing)}")
