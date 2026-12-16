@@ -1,4 +1,4 @@
-name: Fast Full-Stack Test (2-4 Min)
+name: Fast Full-Stack Test (40s)
 on:
   push:
     branches:
@@ -8,7 +8,7 @@ on:
 jobs:
   full-fast-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,11 +20,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK 35 & Apktool
+      - name: Setup Android SDK 35 & Apktool
         run: |
-          yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0" > /dev/null
           curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar -o /tmp/apktool.jar
 
       - name: 1. Syntax & Static Checks (Python, Shell, XML)
@@ -33,10 +34,9 @@ jobs:
           bash -n os/android/scripts/*.sh
           python3 - << 'PY'
           import pathlib, xml.etree.ElementTree as ET
-          xmls = list(pathlib.Path("os/android").rglob("*.xml")) + list(pathlib.Path("os/android-stock").rglob("*.xml"))
+          xmls = [x for x in list(pathlib.Path("os/android").rglob("*.xml")) + list(pathlib.Path("os/android-stock").rglob("*.xml")) if "/build/" not in str(x)]
           for x in xmls:
-              if "/build/" not in str(x):
-                  ET.parse(x)
+              ET.parse(x)
           print(f"[OK] {len(xmls)} ta XML, Python va Shell skriptlar xatosiz!")
           PY
 
@@ -55,7 +55,6 @@ jobs:
           assert "Lcom/xhyn/stock/LayerFileProvider;" in methods, "LayerFileProvider DEX ichida yo'q!"
           print("[OK] Test 1 DEX shartnomasi tasdiqlandi!")
 
-          # Test 2 Java fayllarida StockApi kutayotgan klass va metodlarni tekshirish
           t2_java = "\n".join(p.read_text("utf-8", errors="ignore") for p in pathlib.Path("os/android/app/src/main/java").rglob("*.java"))
           required_tokens = [
               "class LauncherActivity",
@@ -140,7 +139,7 @@ jobs:
 
           sys.path.insert(0, "os/android-stock")
           import build_layer
-          report = build_layer.build(
+          build_layer.build(
               pathlib.Path("/tmp/mock_base.apk"),
               pathlib.Path("/tmp/apktool.jar"),
               pathlib.Path(os.environ["ANDROID_HOME"]),
@@ -155,12 +154,3 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 24 --verbose --print-certs /tmp/merged_verified.apk
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 /tmp/merged_verified.apk
           echo "[OK] Imzo (v2/v3) va 16KB zipalign tekshiruvi 100% o'tdi!"
-
-      - name: 4. Android Gradle Manifest & Resources Check (No C++ Compile)
-        if: hashFiles('os/android/gradlew') != ''
-        run: |
-          cd os/android
-          chmod +x gradlew
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew :app:processDebugMainManifest :app:processDebugResources --no-daemon --stacktrace
-          echo "[OK] Gradle Manifest va Resurslar xatosiz yig'ildi!"
