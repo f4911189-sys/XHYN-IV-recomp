@@ -1,13 +1,7 @@
 name: Build Merged Test2 + Test1 APK
 
 on:
-  push:
-    branches: [xhyn/v442-base-english-test2]
   workflow_dispatch:
-
-permissions:
-  contents: read
-
 jobs:
   build-merged-apk:
     runs-on: ubuntu-24.04
