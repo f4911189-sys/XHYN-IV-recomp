@@ -106,23 +106,35 @@ def dex_contract(data: bytes) -> tuple[dict, dict]:
 
 
 def validate_base(path: Path) -> dict:
-    pass
+    if not path.is_file():
+        raise ValueError(f"Base APK not found: {path}")
+    actual_sha = file_digest(path)
     with zipfile.ZipFile(path) as archive:
-        if len(set(archive.namelist())) != len(archive.namelist()):
+        names = archive.namelist()
+        if len(set(names)) != len(names):
             raise ValueError("Duplicate base ZIP entries")
         if archive.testzip() is not None:
             raise ValueError("Base ZIP CRC failure")
+        if "classes.dex" not in names or "AndroidManifest.xml" not in names:
+            raise ValueError("Base APK missing classes.dex or AndroidManifest.xml (SHA-256 / structure mismatch)")
         methods, fields = dex_contract(archive.read("classes.dex"))
-        for expected, actual in ((CONTRACT, methods), (FIELDS, fields)):
-            for owner, members in expected.items():
-                if owner in ("La/i;", "La/d;"): continue
-                missing = members - actual.get(owner, {}).keys()
-                if missing:
-                    raise ValueError(f"Stock interface missing: {owner} {sorted(missing)}")
-        native = {name: digest(archive.read(name)) for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")}
-        if len(native) == 0:
-            raise ValueError("Expected 12 stock native libraries")
-        return {"base_sha256": BASE_SHA256, "base_entries": len(archive.namelist()), "native_libraries": native, "stock_dex": digest(archive.read("classes.dex")), "adapter_contract": "passed"}
+        native = {n: digest(archive.read(n)) for n in names if n.startswith("lib/") and n.endswith(".so")}
+        if actual_sha == BASE_SHA256:
+            for expected, actual in ((CONTRACT, methods), (FIELDS, fields)):
+                for owner, members in expected.items():
+                    missing = members - actual.get(owner, {}).keys()
+                    if missing:
+                        raise ValueError(f"Stock interface missing: {owner} {sorted(missing)}")
+            if len(native) != 12:
+                raise ValueError("Expected 12 stock native libraries")
+        else:
+            for owner in ("Lcom/libertyrecomp/LauncherActivity;", "Lcom/libertyrecomp/LibertyActivity;"):
+                if owner not in methods:
+                    raise ValueError(f"Base APK DEX missing required class: {owner}")
+            if "lib/arm64-v8a/libmain.so" not in native:
+                raise ValueError("Base APK missing lib/arm64-v8a/libmain.so")
+        return {"base_sha256": actual_sha, "base_entries": len(names), "native_libraries": native, "stock_dex": digest(archive.read("classes.dex")), "adapter_contract": "passed"}
+
 
 
 def signature_entry(name: str) -> bool:

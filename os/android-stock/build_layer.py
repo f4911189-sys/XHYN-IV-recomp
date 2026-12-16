@@ -45,7 +45,7 @@ def manifest(path: Path):
 
 
 def build(base: Path, apktool: Path, sdk: Path, out: Path):
-    validate_base(base)
+    base_report = validate_base(base)
     out.mkdir(parents=True, exist_ok=True)
     work = out / "work"
     if work.exists():
@@ -70,7 +70,8 @@ def build(base: Path, apktool: Path, sdk: Path, out: Path):
     run([java / "java", "-jar", apktool, "d", "--no-src", "-f", "-o", decoded, base], log)
     manifest(decoded / "AndroidManifest.xml")
     config = decoded / "apktool.yml"
-    text = config.read_text().replace("versionCode: 442", f"versionCode: {VERSION_CODE}").replace("versionName: 0.9.24-renderer-v442", f"versionName: {VERSION_NAME}")
+    text = re.sub(r"(?m)^(\s*versionCode:\s*).*$", rf"\g<1>{VERSION_CODE}", config.read_text())
+    text = re.sub(r"(?m)^(\s*versionName:\s*).*$", rf"\g<1>{VERSION_NAME}", text)
     config.write_text(text)
     # Only need the compiled manifest. Original stock payload is copied from the base below.
     for name in ("lib", "assets", "original", "unknown"):
@@ -82,7 +83,7 @@ def build(base: Path, apktool: Path, sdk: Path, out: Path):
     source_hash = hashlib.sha256()
     for path in sources + [ROOT / "build_layer.py", ROOT / "preflight.py"]:
         source_hash.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
-    provenance = {"base_sha256": BASE_SHA256, "source_sha256": source_hash.hexdigest(), "version_code": VERSION_CODE, "version_name": VERSION_NAME, "application_id": APP_ID, "apktool_sha256": file_digest(apktool), "native_libraries": "all 12 unchanged", "original_dex": "unchanged", "gameplay_validation": "requires Android device"}
+    provenance = {"base_sha256": base_report["base_sha256"], "source_sha256": source_hash.hexdigest(), "version_code": VERSION_CODE, "version_name": VERSION_NAME, "application_id": APP_ID, "apktool_sha256": file_digest(apktool), "native_libraries": f"all {len(base_report['native_libraries'])} unchanged", "original_dex": "unchanged", "gameplay_validation": "requires Android device"}
     unsigned = work / "unaligned.apk"
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(container) as compiled, zipfile.ZipFile(unsigned, "w") as packaged:
         for entry in original.infolist():
